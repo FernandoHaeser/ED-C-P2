@@ -16,7 +16,7 @@ make
 Sem Make:
 
 ```sh
-cc -std=c11 -Wall -Wextra -Wpedantic src/main.c src/contato.c src/lista.c src/menu.c -o agenda
+cc -std=c11 -Wall -Wextra -Wpedantic src/main.c src/contato.c src/lista.c src/menu.c src/validacoes.c -o agenda
 ./agenda
 ```
 
@@ -33,7 +33,8 @@ make clean
 | Organização em múltiplos arquivos | Remoção de contatos |
 | Structs de contato, nodo e header | Busca exata com múltiplos resultados |
 | Inicialização da lista | Testes das operações restantes |
-| Cadastro e inserção ordenada | Revisão das validações de entrada |
+| Cadastro e inserção ordenada | Revisão das demais validações de entrada |
+| Validação de e-mail, telefone e CPF | |
 | Listagem, tamanho e estado vazio | Relatório final em PDF |
 | Liberação de memória | Revisão da documentação final |
 
@@ -48,6 +49,8 @@ As opções de busca e remoção aparecem no menu, mas mostram
 | [src/contato.c](src/contato.c) | Lê os campos e exibe um contato |
 | [src/lista.h](src/lista.h) | Define `Nodo`, `Lista` e os contratos das operações |
 | [src/lista.c](src/lista.c) | Inicializa, insere, lista, consulta o estado e libera a lista |
+| [src/validacoes.h](src/validacoes.h) | Declara as validações de e-mail, telefone e CPF |
+| [src/validacoes.c](src/validacoes.c) | Implementa as regras de formato e os dígitos verificadores do CPF |
 | [src/menu.h](src/menu.h) | Declara as funções de interação com o usuário |
 | [src/menu.c](src/menu.c) | Exibe o menu, lê a opção, limpa a tela e pausa entre telas |
 | [src/main.c](src/main.c) | Controla o fluxo do programa |
@@ -176,16 +179,26 @@ Recebe a mensagem do campo, o vetor de destino e sua capacidade.
    consome o restante até a quebra de linha ou EOF.
 5. `strcspn` encontra a primeira ocorrência de `\r` ou `\n`, que é
    substituída por `\0` para retirar a quebra de linha.
-6. Retorna 1 quando leu o campo ou 0 quando a leitura falhou.
+6. Retorna `FIELD_READ` quando leu o campo, `FIELD_INPUT_END` quando a
+   leitura falhou e `FIELD_TOO_LONG` quando a linha não cabia no vetor.
 
 O descarte do excedente impede que uma linha longa vire a resposta ao
-próximo campo. O programa trunca o conteúdo ao limite do vetor, sem
-validações de formato nesta etapa.
+próximo campo. Os caracteres descartados são contados: se algum foi
+jogado fora, o campo é marcado como longo demais. Sem isso, um CPF
+digitado com dígitos a mais seria cortado e poderia parecer válido.
+
+### `readValidatedField`
+
+Repete `lerCampo` até o valor passar no validador recebido. O validador
+é um ponteiro para função (`FieldValidator`), então a mesma repetição
+serve para e-mail, telefone e CPF. Campo inválido ou longo demais mostra
+a mensagem de erro e pergunta de novo; fim da entrada retorna 0 e cancela
+o cadastro.
 
 ### `lerContato`
 
-Cria `Contato novo = {0}`, inicialmente com seus campos zerados, e chama
-`lerCampo` para nome, e-mail, telefone e CPF. `sizeof novo.nome`, por
+Cria `Contato novo = {0}`, inicialmente com seus campos zerados, chama
+`lerCampo` para o nome e `readValidatedField` para e-mail, telefone e CPF. `sizeof novo.nome`, por
 exemplo, fornece a capacidade do vetor de nome.
 
 O operador `!` testa se a leitura falhou. Com `||`, a expressão para de
@@ -366,7 +379,41 @@ Não usamos `free` no header: ele é uma variável local de `main`, não foi
 criado por `malloc`. Também não liberamos nome, e-mail, telefone ou CPF
 separadamente: esses vetores pertencem ao contato dentro do próprio nodo.
 
-## 10. Menu e fluxo: `menu.c` e `main.c`
+## 10. Validações: `validacoes.c`
+
+As funções retornam 1 quando o valor é válido e 0 caso contrário. São
+puras: só olham o texto recebido, sem ler a entrada nem imprimir nada,
+o que permite testá-las isoladamente.
+
+### `isValidEmail`
+
+Exige exatamente um `@`, com algo antes dele, e nenhum espaço ou caractere
+não imprimível. O domínio precisa ter ao menos um ponto, sem começar ou
+terminar com ponto e sem `..`. Exemplo válido: `ana@mail.ufsc.br`.
+
+### `isValidPhone`
+
+Aceita dígitos, espaço, parênteses e hífen. Conta os dígitos: precisam
+ser 10 (fixo) ou 11 (celular), ou seja, DDD + número, e o DDD não começa
+com 0. Exemplos válidos: `(48) 99999-9999`, `4833334444`.
+
+### `isValidCpf`
+
+Aceita dígitos, ponto e hífen, e exige 11 dígitos que não sejam todos
+iguais (`111.111.111-11` passa na conta, mas não é um CPF real). Depois
+confere os dois dígitos verificadores:
+
+1. Multiplica os 9 primeiros dígitos pelos pesos 10, 9, ..., 2 e soma.
+2. Calcula `(soma * 10) % 11`; resultado 10 vira 0. Esse é o 10º dígito.
+3. Repete com os 10 primeiros dígitos e pesos 11, 10, ..., 2 para o 11º.
+
+Exemplo válido: `529.982.247-25`.
+
+`extractDigits`, auxiliar `static`, separa os dígitos e recusa qualquer
+caractere fora dos separadores permitidos. Também recusa mais dígitos
+do que o vetor comporta, evitando escrita fora dos limites.
+
+## 11. Menu e fluxo: `menu.c` e `main.c`
 
 A interação com o usuário fica em `menu.c`, separada do fluxo em `main.c`.
 Assim, `main` decide **o que** fazer e `menu.c` cuida de **como** conversar
@@ -436,19 +483,20 @@ Na opção de cadastro, as chaves delimitam o escopo da variável `Contato`.
 Todos os caminhos de encerramento controlados por `main` passam pela
 liberação da lista.
 
-## 11. Bibliotecas e recursos utilizados
+## 12. Bibliotecas e recursos utilizados
 
 | Biblioteca/recurso | Uso |
 | --- | --- |
 | `<stdio.h>` | Entrada, saída, `EOF`, `stdin`, `stdout` e `stderr` |
 | `<stdlib.h>` | `malloc`, `free`, `EXIT_SUCCESS` e `EXIT_FAILURE` |
-| `<string.h>` | `strchr`, `strcspn` e `strlen` |
+| `<string.h>` | `strchr`, `strcspn`, `strlen` e `strstr` |
+| `<ctype.h>` | `isdigit` e `isgraph`, classificação de caracteres |
 | `<strings.h>` | `strcasecmp`, função POSIX |
 | `<unistd.h>` | `isatty`, `STDIN_FILENO` e `STDOUT_FILENO`, recursos POSIX |
 | `static` em funções | Restringe a função ao próprio arquivo `.c` |
 | `const` | Restringe alterações através do parâmetro ou ponteiro declarado |
 
-## 12. Regras que a lista precisa manter
+## 13. Regras que a lista precisa manter
 
 - Se estiver vazia, `primeiro == NULL`, `ultimo == NULL` e `tamanho == 0`.
 - Se estiver preenchida, `primeiro->ant == NULL` e `ultimo->prox == NULL`.
@@ -466,7 +514,7 @@ liberação da lista.
 `n` é a quantidade de nodos; essas estimativas consideram os campos de
 texto com os limites fixos do programa. O armazenamento total é O(n).
 
-## 13. Compilação e verificações informais
+## 14. Compilação e verificações informais
 
 O `Makefile` compila os arquivos com `-std=c11`, `-Wall`, `-Wextra`,
 `-Wpedantic` e `-Werror`. São opções para selecionar a versão de C e
@@ -477,7 +525,7 @@ Os arquivos de testes automatizados não fazem parte desta entrega.
 Para verificar o checkpoint manualmente, siga o roteiro abaixo. Os testes
 de busca, remoção e dos demais cenários ficam para a entrega final.
 
-## 14. Roteiro para apresentar amanhã
+## 15. Roteiro para apresentar amanhã
 
 ### Abertura sugerida
 
@@ -540,11 +588,12 @@ dos ponteiros, o tratamento dos extremos e a liberação sem acessar memória
 já liberada. Relatem como dificuldades do grupo apenas as que vocês
 realmente encontraram ao estudar e executar o programa.
 
-## 15. Limitações e próxima etapa
+## 16. Limitações e próxima etapa
 
 A agenda existe apenas em memória: os dados não persistem após o programa
-encerrar. Campos vazios são aceitos, linhas longas são truncadas e não
-há validação de CPF, telefone ou e-mail. As funções da lista pressupõem
+encerrar. O nome aceita campo vazio e é truncado se for longo demais.
+E-mail, telefone e CPF são validados só quanto ao formato: não há como
+saber se o e-mail existe ou se o CPF pertence à pessoa. As funções da lista pressupõem
 que o chamador fornece um header válido e inicializado.
 
 `removerContato` e `buscarContato` possuem somente protótipos em `lista.h`.
@@ -555,7 +604,7 @@ extremos e o contador, e liberar o nodo removido. A busca deverá comparar
 o nome completo sem diferenciar caixa e exibir todos os resultados
 equivalentes. Também faltam os testes dessas operações e o PDF final.
 
-## 16. Uso de IA
+## 17. Uso de IA
 
 A implementação, os testes e a documentação foram elaborados com auxílio
 do Codex. O grupo deve revisar o código, executar os cenários e compreender
