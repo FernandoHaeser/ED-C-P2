@@ -1,12 +1,4 @@
-# Agenda de contatos — guia do checkpoint de 30/11/2026
-
-Trabalho 2 de Estrutura de Dados I. Este README explica a implementação
-e serve como material de estudo para apresentar o checkpoint.
-
-**Sim, usamos lista duplamente encadeada com header e alocação dinâmica.**
-`malloc` aloca memória para cada novo nodo; `free` libera essa memória.
-O header é a estrutura `Lista`, sem dados de contato, com os campos
-`primeiro`, `ultimo` e `tamanho`. Cada nodo possui os ponteiros `ant` e `prox`.
+# Agenda de contatos
 
 ## 1. Como compilar e executar
 
@@ -24,7 +16,7 @@ make
 Sem Make:
 
 ```sh
-cc -std=c11 -Wall -Wextra -Wpedantic src/main.c src/contato.c src/lista.c -o agenda
+cc -std=c11 -Wall -Wextra -Wpedantic src/main.c src/contato.c src/lista.c src/menu.c -o agenda
 ./agenda
 ```
 
@@ -56,7 +48,9 @@ As opções de busca e remoção aparecem no menu, mas mostram
 | [src/contato.c](src/contato.c) | Lê os campos e exibe um contato |
 | [src/lista.h](src/lista.h) | Define `Nodo`, `Lista` e os contratos das operações |
 | [src/lista.c](src/lista.c) | Inicializa, insere, lista, consulta o estado e libera a lista |
-| [src/main.c](src/main.c) | Controla o menu e o fluxo do programa |
+| [src/menu.h](src/menu.h) | Declara as funções de interação com o usuário |
+| [src/menu.c](src/menu.c) | Exibe o menu, lê a opção, limpa a tela e pausa entre telas |
+| [src/main.c](src/main.c) | Controla o fluxo do programa |
 | [Makefile](Makefile) | Automatiza compilação e limpeza |
 | [.gitignore](.gitignore) | Evita versionar executáveis e arquivos de compilação |
 
@@ -372,9 +366,13 @@ Não usamos `free` no header: ele é uma variável local de `main`, não foi
 criado por `malloc`. Também não liberamos nome, e-mail, telefone ou CPF
 separadamente: esses vetores pertencem ao contato dentro do próprio nodo.
 
-## 10. Menu e fluxo: `main.c`
+## 10. Menu e fluxo: `menu.c` e `main.c`
 
-### `exibirMenu`
+A interação com o usuário fica em `menu.c`, separada do fluxo em `main.c`.
+Assim, `main` decide **o que** fazer e `menu.c` cuida de **como** conversar
+com o terminal.
+
+### `showMenu`
 
 Imprime as opções. `puts` é usado para textos fixos, acrescentando uma
 quebra de linha automaticamente. Por exemplo, `puts("Texto");` produz
@@ -383,25 +381,45 @@ a mesma saída que `printf("Texto\n");`.
 Quando há um valor a incluir, usamos `printf`, como em
 `printf("Total de contatos: %d\n", tamanhoLista(&lista));`.
 
-### `lerOpcao`
+### `readMenuOption`
 
-Lê a linha em `char linha[32]`, descarta o excedente e retira a quebra
+Lê a linha em `char line[32]`, descarta o excedente e retira a quebra
 de linha. Aceita exatamente um caractere entre `'0'` e `'6'`.
 
-- `linha[0] - '0'` converte o caractere numérico em inteiro.
-- Retorno -2 significa opção inválida.
-- Retorno -1 significa fim da entrada ou erro de leitura.
+- `line[0] - '0'` converte o caractere numérico em inteiro.
+- `MENU_INVALID_OPTION` (-2) significa opção inválida.
+- `MENU_INPUT_END` (-1) significa fim da entrada ou erro de leitura.
 
 `strlen` verifica o comprimento. Uma entrada como `12`, `abc` ou ` 1 `
 é inválida nesta interface. A leitura por linha evita deixar letras
 pendentes na entrada, o que poderia repetir uma falha indefinidamente.
 
+### `clearScreen` e `waitForEnter`
+
+`clearScreen` envia a sequência ANSI `\033[H\033[2J`, que move o cursor
+para o topo e apaga a tela. Não usamos `system("clear")` porque isso abre
+um shell só para limpar a tela.
+
+`waitForEnter` mostra `Aperte ENTER para continuar...` e lê até a quebra
+de linha, para que o resultado de uma operação não suma na próxima limpeza.
+Retorna 0 se a entrada acabar (EOF), e `main` encerra o programa.
+
+As duas funções só agem quando entrada e saída são um terminal
+(`isatty`). Com entrada vinda de arquivo ou pipe, elas não fazem nada:
+a pausa consumiria a próxima resposta do roteiro e a sequência ANSI
+apareceria como lixo na saída gravada.
+
+### `showInvalidOptionCat`
+
+Desenha um gato em ASCII art junto da mensagem `Opcao invalida.`.
+
 ### `main`
 
 1. Cria `Lista lista` e chama `inicializarLista(&lista)`.
 2. Define `executando = 1` e o resultado inicial como `EXIT_SUCCESS`.
-3. Enquanto estiver executando, exibe o menu, lê a opção e usa `switch`
-   para escolher a ação.
+3. Enquanto estiver executando, limpa a tela, exibe o menu, lê a opção,
+   limpa a tela de novo e usa `switch` para escolher a ação. Depois da
+   ação, espera o ENTER antes de voltar ao menu.
 4. Na opção 1, lê o contato e chama `inserirContato`. Se a entrada acaba,
    cancela o cadastro. Se faltar memória, informa o erro em `stderr`,
    define `EXIT_FAILURE` e encerra o laço.
@@ -426,6 +444,7 @@ liberação da lista.
 | `<stdlib.h>` | `malloc`, `free`, `EXIT_SUCCESS` e `EXIT_FAILURE` |
 | `<string.h>` | `strchr`, `strcspn` e `strlen` |
 | `<strings.h>` | `strcasecmp`, função POSIX |
+| `<unistd.h>` | `isatty`, `STDIN_FILENO` e `STDOUT_FILENO`, recursos POSIX |
 | `static` em funções | Restringe a função ao próprio arquivo `.c` |
 | `const` | Restringe alterações através do parâmetro ou ponteiro declarado |
 

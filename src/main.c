@@ -1,47 +1,9 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "contato.h"
 #include "lista.h"
-
-static void exibirMenu(void)
-{
-    puts("\n================================");
-    puts("       AGENDA DE CONTATOS");
-    puts("================================");
-    puts("1 - Inserir contato");
-    puts("2 - Remover contato");
-    puts("3 - Buscar contato");
-    puts("4 - Listar contatos");
-    puts("5 - Exibir tamanho da lista");
-    puts("6 - Verificar se a lista esta vazia");
-    puts("0 - Sair");
-    fputs("Escolha uma opcao: ", stdout);
-    fflush(stdout);
-}
-
-static int lerOpcao(void)
-{
-    char linha[32];
-    if (fgets(linha, sizeof linha, stdin) == NULL)
-    {
-        return -1;
-    }
-    if (strchr(linha, '\n') == NULL)
-    {
-        int caractere;
-        while ((caractere = getchar()) != '\n' && caractere != EOF)
-        {
-        }
-    }
-    linha[strcspn(linha, "\r\n")] = '\0';
-    if (strlen(linha) != 1 || linha[0] < '0' || linha[0] > '6')
-    {
-        return -2;
-    }
-    return linha[0] - '0';
-}
+#include "menu.h"
 
 int main(void)
 {
@@ -52,9 +14,14 @@ int main(void)
 
     while (executando)
     {
-        exibirMenu();
-        int opcao = lerOpcao();
+        clearScreen();
+        showMenu();
+        int opcao = readMenuOption();
         putchar('\n');
+        if (opcao != 0 && opcao != MENU_INPUT_END)
+        {
+            clearScreen();
+        }
         switch (opcao)
         {
         case 1:
@@ -91,12 +58,17 @@ int main(void)
             puts(listaVazia(&lista) ? "A lista esta vazia." : "A lista nao esta vazia.");
             break;
         case 0:
-        case -1:
+        case MENU_INPUT_END:
             executando = 0;
             break;
         default:
             puts("Opcao invalida.");
+            showInvalidOptionCat();
             break;
+        }
+        if (executando && !waitForEnter())
+        {
+            executando = 0;
         }
     }
 
